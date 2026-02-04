@@ -1,0 +1,12 @@
+# Copy this file to terraform.tfvars and fill in your values
+
+aws_region  = "us-east-1"
+environment = "dev"
+
+# Get these from your respective services
+openai_api_key      = "sk-your-openai-key"
+langfuse_public_key = "pk-lf-your-public-key"
+langfuse_secret_key = "sk-lf-your-secret-key"
+
+# Scaling
+desired_count = 1
