@@ -17,6 +17,10 @@ import json
 import logging
 from typing import Optional
 from datetime import datetime
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 # Configure logging for internal error tracking (Rule 5: Fail-Safe Defaults)
 logger = logging.getLogger(__name__)

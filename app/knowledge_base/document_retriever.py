@@ -10,7 +10,7 @@ from pathlib import Path
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import FAISS
-from langchain_aws import BedrockEmbeddings
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_core.tools import tool
 from langchain_core.documents import Document
 
@@ -48,10 +48,9 @@ class AmazonKnowledgeBase:
         self.vector_store_path = Path(vector_store_path)
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
-        # AWS Bedrock Titan embeddings - no external API keys needed
-        self.embeddings = BedrockEmbeddings(
-            model_id=os.getenv("BEDROCK_EMBEDDING_MODEL", "amazon.titan-embed-text-v2:0"),
-            region_name=os.getenv("AWS_REGION", "us-east-1"),
+        # Google Gemini embeddings - free tier available
+        self.embeddings = GoogleGenerativeAIEmbeddings(
+            model="models/embedding-001",
         )
         self.vector_store: Optional[FAISS] = None
         self.text_splitter = RecursiveCharacterTextSplitter(

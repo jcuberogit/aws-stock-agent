@@ -20,8 +20,9 @@ class Settings(BaseSettings):
     cognito_user_pool_id: str = Field(default="", env="COGNITO_USER_POOL_ID")
     cognito_app_client_id: str = Field(default="", env="COGNITO_APP_CLIENT_ID")
     
-    # AWS Bedrock configuration (uses IAM roles, no API key needed)
-    bedrock_model_id: str = Field(default="anthropic.claude-3-5-sonnet-20241022-v2:0", env="BEDROCK_MODEL_ID")
+    # Google Gemini configuration
+    google_api_key: str = Field(default="", env="GOOGLE_API_KEY")
+    google_model: str = Field(default="gemini-2.0-flash", env="GOOGLE_MODEL")
     
     langfuse_public_key: str = Field(default="", env="LANGFUSE_PUBLIC_KEY")
     langfuse_secret_key: str = Field(default="", env="LANGFUSE_SECRET_KEY")

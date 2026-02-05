@@ -19,7 +19,7 @@ from typing import Annotated, Sequence, TypedDict, Literal, AsyncIterator, Any
 from datetime import datetime
 
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, ToolMessage
-from langchain_aws import ChatBedrock
+from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langgraph.graph import StateGraph, END
 from langgraph.prebuilt import ToolNode
@@ -59,14 +59,10 @@ Current date: {current_date}
 
 
 def get_langfuse_handler(user_id: str, session_id: str) -> LangfuseCallbackHandler:
-    """Per-request handler instantiation is intentional—Langfuse handlers are not thread-safe."""
+    """Per-request handler instantiation is intentional—Langfuse handlers are not thread-safe.
+    Langfuse v3.x uses environment variables LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY automatically."""
     return LangfuseCallbackHandler(
         public_key=os.getenv("LANGFUSE_PUBLIC_KEY"),
-        secret_key=os.getenv("LANGFUSE_SECRET_KEY"),
-        host=os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com"),
-        user_id=user_id,
-        session_id=session_id,
-        trace_name="stock-analysis-agent",
     )
 
 
@@ -83,15 +79,11 @@ def create_react_agent():
         search_amazon_documents,
     ]
     
-    # ARCHITECTURAL DECISION: AWS Bedrock over OpenAI
-    # - Keeps all infrastructure within AWS ecosystem (Cognito, ECS, Secrets Manager)
-    # - No external API key management—uses IAM roles for authentication
-    # - Claude 3.5 Sonnet chosen for strong tool-use capabilities and cost efficiency
-    # - temperature=0: Deterministic outputs for financial data—hallucinated stock prices are unacceptable
-    llm = ChatBedrock(
-        model_id=os.getenv("BEDROCK_MODEL_ID", "anthropic.claude-3-5-sonnet-20241022-v2:0"),
-        region_name=os.getenv("AWS_REGION", "us-east-1"),
-        model_kwargs={"temperature": 0},
+    # LLM: Google Gemini - excellent tool-use capabilities and free tier available
+    # temperature=0: Deterministic outputs for financial data—hallucinated stock prices are unacceptable
+    llm = ChatGoogleGenerativeAI(
+        model=os.getenv("GOOGLE_MODEL", "gemini-2.0-flash"),
+        temperature=0,
         streaming=True,
     )
     
@@ -248,7 +240,7 @@ class StockAnalysisAgent:
         
         result = await self.graph.ainvoke(initial_state, config=config)
         
-        langfuse_handler.flush()
+        # Langfuse v3.x auto-flushes, no manual flush needed
         
         messages = result.get("messages", [])
         if messages:
