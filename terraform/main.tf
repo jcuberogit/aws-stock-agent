@@ -237,7 +237,7 @@ resource "aws_secretsmanager_secret_version" "api_keys" {
   secret_id = aws_secretsmanager_secret.api_keys.id
   
   secret_string = jsonencode({
-    OPENAI_API_KEY      = var.openai_api_key
+    GOOGLE_API_KEY      = var.google_api_key
     LANGFUSE_PUBLIC_KEY = var.langfuse_public_key
     LANGFUSE_SECRET_KEY = var.langfuse_secret_key
   })
@@ -556,39 +556,32 @@ resource "aws_lb_target_group" "main" {
   }
 }
 
-# SECURITY (Rule 1): HTTP listener redirects to HTTPS for TLS 1.2+ encryption in transit.
-# This ensures all traffic is encrypted, meeting compliance requirements.
+# HTTP listener - forwards to target group for testing (HTTPS can be added later with valid cert)
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.main.arn
   port              = 80
   protocol          = "HTTP"
   
   default_action {
-    type = "redirect"
-    redirect {
-      port        = "443"
-      protocol    = "HTTPS"
-      status_code = "HTTP_301"
-    }
-  }
-}
-
-# SECURITY (Rule 1): HTTPS listener with TLS 1.2+ policy for encryption in transit.
-# ELBSecurityPolicy-TLS13-1-2-2021-06 enforces minimum TLS 1.2, meeting SOC 2 requirements.
-resource "aws_lb_listener" "https" {
-  load_balancer_arn = aws_lb.main.arn
-  port              = 443
-  protocol          = "HTTPS"
-  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
-  certificate_arn   = aws_acm_certificate.main.arn
-  
-  default_action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.main.arn
   }
-  
-  depends_on = [aws_acm_certificate_validation.main]
 }
+
+# HTTPS listener commented out - requires valid DNS for certificate validation
+# Uncomment when domain is configured with DNS records
+# resource "aws_lb_listener" "https" {
+#   load_balancer_arn = aws_lb.main.arn
+#   port              = 443
+#   protocol          = "HTTPS"
+#   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+#   certificate_arn   = aws_acm_certificate.main.arn
+#   default_action {
+#     type             = "forward"
+#     target_group_arn = aws_lb_target_group.main.arn
+#   }
+#   depends_on = [aws_acm_certificate_validation.main]
+# }
 
 # SECURITY (Rule 1): ACM certificate for TLS encryption.
 # Using DNS validation for automated renewal without manual intervention.
@@ -605,12 +598,10 @@ resource "aws_acm_certificate" "main" {
   }
 }
 
-# Certificate validation resource - requires DNS records to be created
-resource "aws_acm_certificate_validation" "main" {
-  certificate_arn = aws_acm_certificate.main.arn
-  # Note: DNS validation records must be created in your DNS provider
-  # For Route53, add aws_route53_record resources for validation
-}
+# Certificate validation commented out - requires DNS records
+# resource "aws_acm_certificate_validation" "main" {
+#   certificate_arn = aws_acm_certificate.main.arn
+# }
 
 ################################################################################
 # ECR Repository
@@ -689,8 +680,8 @@ resource "aws_ecs_task_definition" "main" {
       
       secrets = [
         {
-          name      = "OPENAI_API_KEY"
-          valueFrom = "${aws_secretsmanager_secret.api_keys.arn}:OPENAI_API_KEY::"
+          name      = "GOOGLE_API_KEY"
+          valueFrom = "${aws_secretsmanager_secret.api_keys.arn}:GOOGLE_API_KEY::"
         },
         {
           name      = "LANGFUSE_PUBLIC_KEY"

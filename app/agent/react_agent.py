@@ -17,6 +17,10 @@ EDGE CASES HANDLED:
 import os
 from typing import Annotated, Sequence, TypedDict, Literal, AsyncIterator, Any
 from datetime import datetime
+from dotenv import load_dotenv
+
+# Load env vars before importing Langfuse
+load_dotenv()
 
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, ToolMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -60,10 +64,8 @@ Current date: {current_date}
 
 def get_langfuse_handler(user_id: str, session_id: str) -> LangfuseCallbackHandler:
     """Per-request handler instantiation is intentional—Langfuse handlers are not thread-safe.
-    Langfuse v3.x uses environment variables LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY automatically."""
-    return LangfuseCallbackHandler(
-        public_key=os.getenv("LANGFUSE_PUBLIC_KEY"),
-    )
+    Langfuse v3.x uses environment variables automatically (LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_HOST)."""
+    return LangfuseCallbackHandler()
 
 
 def create_react_agent():

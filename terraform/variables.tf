@@ -14,8 +14,8 @@ variable "environment" {
   default     = "dev"
 }
 
-variable "openai_api_key" {
-  description = "OpenAI API key for LLM access"
+variable "google_api_key" {
+  description = "Google Gemini API key for LLM access"
   type        = string
   sensitive   = true
 }

@@ -45,28 +45,31 @@ def retrieve_realtime_stock_price(symbol: str) -> dict:
     
     try:
         ticker = yf.Ticker(symbol)
-        info = ticker.info
         
-        current_price = info.get("currentPrice") or info.get("regularMarketPrice")
-        previous_close = info.get("previousClose") or info.get("regularMarketPreviousClose")
+        # Use history() which is more reliable than info when Yahoo API is rate-limited
+        hist = ticker.history(period="5d")
+        if hist.empty:
+            return {
+                "symbol": symbol,
+                "error": "No data available for this symbol.",
+                "timestamp": datetime.now().isoformat(),
+            }
         
-        if current_price is None:
-            fast_info = ticker.fast_info
-            current_price = fast_info.get("lastPrice") or fast_info.get("previousClose")
+        latest = hist.iloc[-1]
+        previous = hist.iloc[-2] if len(hist) > 1 else None
+        
+        current_price = round(float(latest["Close"]), 2)
+        previous_close = round(float(previous["Close"]), 2) if previous is not None else None
         
         result = {
             "symbol": symbol.upper(),
             "current_price": current_price,
             "previous_close": previous_close,
-            "currency": info.get("currency", "USD"),
-            "market_state": info.get("marketState", "UNKNOWN"),
-            "day_high": info.get("dayHigh"),
-            "day_low": info.get("dayLow"),
-            "volume": info.get("volume"),
-            "market_cap": info.get("marketCap"),
-            "fifty_two_week_high": info.get("fiftyTwoWeekHigh"),
-            "fifty_two_week_low": info.get("fiftyTwoWeekLow"),
-            "company_name": info.get("longName", info.get("shortName", symbol)),
+            "currency": "USD",
+            "day_high": round(float(latest["High"]), 2),
+            "day_low": round(float(latest["Low"]), 2),
+            "volume": int(latest["Volume"]),
+            "last_trading_date": latest.name.strftime("%Y-%m-%d"),
             "timestamp": datetime.now().isoformat(),
         }
         
