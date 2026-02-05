@@ -2,6 +2,8 @@
 
 An AI-powered stock analysis agent deployed on AWS using Agentcore runtime via FastAPI. The agent provides real-time and historical stock price queries with semantic search over Amazon's financial documents.
 
+> **Note:** AWS ALB deployment is pending due to new account service enablement (auto-resolves in 24-48h). All code is fully functional and can be tested locally with `SKIP_AUTH=true`. Terraform infrastructure is complete and ready for deployment.
+
 ## Features
 
 - **Real-time Stock Prices**: Query current stock prices using yfinance API
