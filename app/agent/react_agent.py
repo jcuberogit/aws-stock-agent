@@ -19,12 +19,12 @@ from typing import Annotated, Sequence, TypedDict, Literal, AsyncIterator, Any
 from datetime import datetime
 
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, ToolMessage
-from langchain_openai import ChatOpenAI
+from langchain_aws import ChatBedrock
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langgraph.graph import StateGraph, END
 from langgraph.prebuilt import ToolNode
 from langgraph.graph.message import add_messages
-from langfuse.callback import CallbackHandler as LangfuseCallbackHandler
+from langfuse.langchain import CallbackHandler as LangfuseCallbackHandler
 
 from app.tools.stock_tools import retrieve_realtime_stock_price, retrieve_historical_stock_price
 from app.knowledge_base.document_retriever import search_amazon_documents
@@ -83,11 +83,15 @@ def create_react_agent():
         search_amazon_documents,
     ]
     
-    # temperature=0: Deterministic outputs for financial data—hallucinated stock prices are unacceptable.
-    # streaming=True: Required for astream_events; without it, tokens batch until completion.
-    llm = ChatOpenAI(
-        model=os.getenv("OPENAI_MODEL", "gpt-4-turbo-preview"),
-        temperature=0,
+    # ARCHITECTURAL DECISION: AWS Bedrock over OpenAI
+    # - Keeps all infrastructure within AWS ecosystem (Cognito, ECS, Secrets Manager)
+    # - No external API key management—uses IAM roles for authentication
+    # - Claude 3.5 Sonnet chosen for strong tool-use capabilities and cost efficiency
+    # - temperature=0: Deterministic outputs for financial data—hallucinated stock prices are unacceptable
+    llm = ChatBedrock(
+        model_id=os.getenv("BEDROCK_MODEL_ID", "anthropic.claude-3-5-sonnet-20241022-v2:0"),
+        region_name=os.getenv("AWS_REGION", "us-east-1"),
+        model_kwargs={"temperature": 0},
         streaming=True,
     )
     

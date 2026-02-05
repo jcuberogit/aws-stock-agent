@@ -153,6 +153,16 @@ async def get_current_user(
         async def protected_route(user: CognitoUser = Depends(get_current_user)):
             return {"user": user.sub}
     """
+    # LOCAL DEV: Skip auth when SKIP_AUTH=true (for testing without Cognito)
+    if os.getenv("SKIP_AUTH", "false").lower() == "true":
+        return CognitoUser(
+            sub="local-dev-user",
+            email="dev@localhost",
+            username="local-dev",
+            groups=[],
+            token_use="access",
+        )
+    
     if not credentials:
         raise HTTPException(
             status_code=401,

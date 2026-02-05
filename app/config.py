@@ -20,8 +20,8 @@ class Settings(BaseSettings):
     cognito_user_pool_id: str = Field(default="", env="COGNITO_USER_POOL_ID")
     cognito_app_client_id: str = Field(default="", env="COGNITO_APP_CLIENT_ID")
     
-    openai_api_key: str = Field(default="", env="OPENAI_API_KEY")
-    openai_model: str = Field(default="gpt-4-turbo-preview", env="OPENAI_MODEL")
+    # AWS Bedrock configuration (uses IAM roles, no API key needed)
+    bedrock_model_id: str = Field(default="anthropic.claude-3-5-sonnet-20241022-v2:0", env="BEDROCK_MODEL_ID")
     
     langfuse_public_key: str = Field(default="", env="LANGFUSE_PUBLIC_KEY")
     langfuse_secret_key: str = Field(default="", env="LANGFUSE_SECRET_KEY")
@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     
     host: str = Field(default="0.0.0.0", env="HOST")
     port: int = Field(default=8000, env="PORT")
+    
+    # Local development options
+    skip_auth: bool = Field(default=False, env="SKIP_AUTH")
+    allowed_origins: str = Field(default="http://localhost:3000,http://localhost:8080", env="ALLOWED_ORIGINS")
     
     class Config:
         env_file = ".env"
