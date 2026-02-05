@@ -34,7 +34,7 @@ An AI-powered stock analysis agent deployed on AWS using Agentcore runtime via F
                     ┌───────────────────────────────────┼───────────────────────────────────┐
                     ▼                                   ▼                                   ▼
         ┌───────────────────┐               ┌───────────────────┐               ┌───────────────────┐
-        │   yfinance API    │               │  FAISS Vector DB  │               │     OpenAI API    │
+        │   yfinance API    │               │  FAISS Vector DB  │               │   Google Gemini   │
         │   (Stock Data)    │               │   (Amazon Docs)   │               │       (LLM)       │
         └───────────────────┘               └───────────────────┘               └───────────────────┘
                                                         │
@@ -51,7 +51,7 @@ An AI-powered stock analysis agent deployed on AWS using Agentcore runtime via F
 - Terraform >= 1.0.0
 - Docker
 - Python 3.11+
-- OpenAI API key
+- Google Gemini API key (free: https://aistudio.google.com/apikey)
 - Langfuse account (free tier: https://cloud.langfuse.com)
 
 ## Quick Start
@@ -254,10 +254,11 @@ source venv/bin/activate  # or `venv\Scripts\activate` on Windows
 pip install -r requirements.txt
 
 # Set environment variables
-export OPENAI_API_KEY=sk-...
+export GOOGLE_API_KEY=AIza...
 export LANGFUSE_PUBLIC_KEY=pk-lf-...
 export LANGFUSE_SECRET_KEY=sk-lf-...
-# Set COGNITO vars or use mock auth for local dev
+export LANGFUSE_HOST=https://us.cloud.langfuse.com
+# Set SKIP_AUTH=true for local dev without Cognito
 
 # Initialize knowledge base (downloads PDFs and builds vector store)
 python -c "from app.knowledge_base.document_retriever import get_knowledge_base; get_knowledge_base()"

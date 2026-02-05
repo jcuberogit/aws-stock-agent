@@ -14,10 +14,10 @@ httpx==0.26.0
 # Authentication
 python-jose[cryptography]==3.3.0
 
-# LangChain and LangGraph (latest versions for AWS Bedrock support)
+# LangChain and LangGraph
 langchain>=0.3.0
 langchain-core>=0.3.0
-langchain-aws>=0.2.0
+langchain-google-genai>=2.0.0
 langchain-community>=0.3.0
 langchain-text-splitters>=0.3.0
 langgraph>=0.2.0
