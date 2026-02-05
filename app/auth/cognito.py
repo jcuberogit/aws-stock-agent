@@ -4,10 +4,14 @@ Handles user authentication and JWT token validation for the FastAPI application
 """
 
 import os
+import logging
 from typing import Optional
 from functools import lru_cache
 import httpx
 from jose import jwt, jwk, JWTError
+
+# SECURITY (Rule 5): Internal logging for auth failures without exposing details to clients
+logger = logging.getLogger(__name__)
 from jose.utils import base64url_decode
 from fastapi import HTTPException, Security, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -112,14 +116,19 @@ class CognitoAuth:
             )
             
         except JWTError as e:
+            # SECURITY (Rule 5): Log specific JWT error internally for debugging,
+            # but return generic message to prevent token structure leakage
+            logger.warning(f"JWT validation failed: {str(e)}")
             raise HTTPException(
                 status_code=401,
-                detail=f"Invalid token: {str(e)}",
+                detail="Invalid or expired authentication token.",
             )
         except httpx.HTTPError as e:
+            # SECURITY (Rule 5): Log network error internally, generic message externally
+            logger.error(f"JWKS fetch failed: {str(e)}", exc_info=True)
             raise HTTPException(
                 status_code=503,
-                detail=f"Unable to verify token: {str(e)}",
+                detail="Authentication service temporarily unavailable. Please try again.",
             )
 
 

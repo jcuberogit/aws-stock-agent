@@ -5,8 +5,17 @@ Provides real-time and historical stock price data.
 
 from datetime import datetime, timedelta
 from typing import Optional
+import re
+import logging
 import yfinance as yf
 from langchain_core.tools import tool
+
+# SECURITY (Rule 3): Strict validation pattern for stock symbols.
+# Allows 1-5 uppercase letters, covering all major exchanges (NYSE, NASDAQ, etc.)
+VALID_SYMBOL_PATTERN = re.compile(r'^[A-Z]{1,5}$')
+
+# SECURITY (Rule 5): Internal logging for debugging without exposing to users
+logger = logging.getLogger(__name__)
 
 
 @tool
@@ -25,8 +34,17 @@ def retrieve_realtime_stock_price(symbol: str) -> dict:
         - market_state: Whether market is open/closed
         - timestamp: When the data was retrieved
     """
+    # SECURITY (Rule 3): Validate and sanitize input before processing
+    symbol = symbol.upper().strip()
+    if not VALID_SYMBOL_PATTERN.match(symbol):
+        return {
+            "symbol": symbol,
+            "error": "Invalid stock symbol format. Must be 1-5 letters (e.g., AMZN, AAPL).",
+            "timestamp": datetime.now().isoformat(),
+        }
+    
     try:
-        ticker = yf.Ticker(symbol.upper())
+        ticker = yf.Ticker(symbol)
         info = ticker.info
         
         current_price = info.get("currentPrice") or info.get("regularMarketPrice")
@@ -61,9 +79,11 @@ def retrieve_realtime_stock_price(symbol: str) -> dict:
         return result
         
     except Exception as e:
+        # SECURITY (Rule 5): Log detailed error internally, return generic message
+        logger.error(f"Error fetching realtime price for {symbol}: {str(e)}", exc_info=True)
         return {
-            "symbol": symbol.upper(),
-            "error": str(e),
+            "symbol": symbol,
+            "error": "Unable to retrieve stock data. Please verify the symbol and try again.",
             "timestamp": datetime.now().isoformat(),
         }
 
@@ -96,8 +116,34 @@ def retrieve_historical_stock_price(
         - data: List of price records with date, open, high, low, close, volume
         - summary: Statistical summary of the period
     """
+    # SECURITY (Rule 3): Validate and sanitize all inputs
+    symbol = symbol.upper().strip()
+    if not VALID_SYMBOL_PATTERN.match(symbol):
+        return {
+            "symbol": symbol,
+            "error": "Invalid stock symbol format. Must be 1-5 letters (e.g., AMZN, AAPL).",
+            "timestamp": datetime.now().isoformat(),
+        }
+    
+    # Validate date formats if provided
+    date_pattern = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+    if start_date and not date_pattern.match(start_date):
+        return {"symbol": symbol, "error": "Invalid start_date format. Use YYYY-MM-DD.", "timestamp": datetime.now().isoformat()}
+    if end_date and not date_pattern.match(end_date):
+        return {"symbol": symbol, "error": "Invalid end_date format. Use YYYY-MM-DD.", "timestamp": datetime.now().isoformat()}
+    
+    # Validate period if used
+    valid_periods = ['1d', '5d', '1mo', '3mo', '6mo', '1y', '2y', '5y', '10y', 'ytd', 'max']
+    if not (start_date and end_date) and period not in valid_periods:
+        return {"symbol": symbol, "error": f"Invalid period. Must be one of: {', '.join(valid_periods)}", "timestamp": datetime.now().isoformat()}
+    
+    # Validate interval
+    valid_intervals = ['1m', '2m', '5m', '15m', '30m', '60m', '90m', '1h', '1d', '5d', '1wk', '1mo', '3mo']
+    if interval not in valid_intervals:
+        return {"symbol": symbol, "error": f"Invalid interval. Must be one of: {', '.join(valid_intervals)}", "timestamp": datetime.now().isoformat()}
+    
     try:
-        ticker = yf.Ticker(symbol.upper())
+        ticker = yf.Ticker(symbol)
         
         if start_date and end_date:
             hist = ticker.history(start=start_date, end=end_date, interval=interval)
@@ -157,8 +203,10 @@ def retrieve_historical_stock_price(
         return result
         
     except Exception as e:
+        # SECURITY (Rule 5): Log detailed error internally, return generic message
+        logger.error(f"Error fetching historical data for {symbol}: {str(e)}", exc_info=True)
         return {
-            "symbol": symbol.upper(),
-            "error": str(e),
+            "symbol": symbol,
+            "error": "Unable to retrieve historical data. Please verify the symbol and parameters.",
             "timestamp": datetime.now().isoformat(),
         }

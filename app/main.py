@@ -14,8 +14,12 @@ SECURITY CONSIDERATIONS:
 
 import os
 import json
+import logging
 from typing import Optional
 from datetime import datetime
+
+# Configure logging for internal error tracking (Rule 5: Fail-Safe Defaults)
+logger = logging.getLogger(__name__)
 
 from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -35,20 +39,33 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
-# CORS: Permissive for development. In production, restrict to specific origins
-# or remove entirely if behind API Gateway (which handles CORS at edge).
+# SECURITY (Rule 1): CORS restricted to configured origins only.
+# Default allows localhost for development; production should set ALLOWED_ORIGINS env var.
+# This prevents cross-origin attacks from unauthorized domains.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # TODO: Restrict in production
+    allow_origins=os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:8080").split(","),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],  # Least privilege: only methods we actually use
+    allow_headers=["Authorization", "Content-Type"],  # Only required headers
 )
 
 
 class QueryRequest(BaseModel):
-    query: str = Field(..., min_length=1, max_length=4000)  # Prevent empty queries and prompt injection via length
-    session_id: Optional[str] = Field(None, max_length=100)
+    """SECURITY (Rule 3): Zero-trust input validation with strict patterns."""
+    query: str = Field(
+        ..., 
+        min_length=1, 
+        max_length=4000,
+        pattern=r'^[^<>{}\[\]\\]*$',  # Block HTML/script injection patterns
+        description="User query - validated against injection patterns"
+    )
+    session_id: Optional[str] = Field(
+        None, 
+        max_length=100,
+        pattern=r'^[a-zA-Z0-9_-]*$',  # Alphanumeric, underscore, hyphen only
+        description="Session identifier - alphanumeric only for security"
+    )
 
 
 class QueryResponse(BaseModel):
@@ -97,9 +114,12 @@ async def query_agent(
             timestamp=datetime.now().isoformat(),
         )
     except Exception as e:
+        # SECURITY (Rule 5): Log full error internally, return generic message externally.
+        # This prevents information leakage while maintaining debuggability.
+        logger.error(f"Agent error for user {user.sub}: {str(e)}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail=f"Agent error: {str(e)}",
+            detail="An internal error occurred while processing your request. Please try again.",
         )
 
 
@@ -125,9 +145,12 @@ async def query_agent_stream(
             yield f"data: {json.dumps({'event': 'done'})}\n\n"
             
         except Exception as e:
+            # SECURITY (Rule 5): Never expose internal error details to clients.
+            # Full stack trace logged server-side for debugging.
+            logger.error(f"Streaming error for user {user.sub}: {str(e)}", exc_info=True)
             error_event = json.dumps({
                 "event": "error",
-                "data": str(e),
+                "data": "An error occurred while processing your request.",
             })
             yield f"data: {error_event}\n\n"
     

@@ -33,7 +33,13 @@ variable "langfuse_secret_key" {
 }
 
 variable "desired_count" {
-  description = "Number of ECS tasks to run"
+  description = "Desired number of ECS tasks"
   type        = number
   default     = 1
+}
+
+variable "domain_name" {
+  description = "Domain name for ACM certificate and HTTPS (e.g., api.example.com)"
+  type        = string
+  default     = "stock-agent.example.com"
 }
