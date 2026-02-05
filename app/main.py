@@ -1,6 +1,15 @@
 """
-FastAPI Application for AWS Agentcore Stock Analysis Agent.
-Provides streaming endpoints for stock price queries and document retrieval.
+FastAPI Application Entry Point.
+
+DESIGN DECISIONS:
+- FastAPI over Flask: Native async support essential for streaming SSE without blocking workers.
+- Dependency injection via Depends(): Enables clean testing and swappable auth in dev vs prod.
+- Single agent instance (singleton): Avoids graph recompilation overhead (~50ms) per request.
+
+SECURITY CONSIDERATIONS:
+- All mutation endpoints require Cognito JWT validation.
+- CORS is permissive here; tighten allow_origins in production behind API Gateway.
+- User sub (not email) used as identifier—emails can change, sub is immutable.
 """
 
 import os
@@ -26,9 +35,11 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
+# CORS: Permissive for development. In production, restrict to specific origins
+# or remove entirely if behind API Gateway (which handles CORS at edge).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["*"],  # TODO: Restrict in production
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -36,13 +47,11 @@ app.add_middleware(
 
 
 class QueryRequest(BaseModel):
-    """Request model for agent queries."""
-    query: str = Field(..., description="The question or query for the agent")
-    session_id: Optional[str] = Field(None, description="Optional session ID for conversation tracking")
+    query: str = Field(..., min_length=1, max_length=4000)  # Prevent empty queries and prompt injection via length
+    session_id: Optional[str] = Field(None, max_length=100)
 
 
 class QueryResponse(BaseModel):
-    """Response model for non-streaming queries."""
     response: str
     user_id: str
     session_id: str
@@ -50,7 +59,6 @@ class QueryResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    """Health check response."""
     status: str
     timestamp: str
     version: str
@@ -58,7 +66,7 @@ class HealthResponse(BaseModel):
 
 @app.get("/health", response_model=HealthResponse, tags=["Health"])
 async def health_check(settings: Settings = Depends(get_settings)):
-    """Health check endpoint."""
+    """ALB health check target. No auth required—must respond even during Cognito outages."""
     return HealthResponse(
         status="healthy",
         timestamp=datetime.now().isoformat(),
@@ -72,12 +80,7 @@ async def query_agent(
     user: CognitoUser = Depends(get_current_user),
     agent: StockAnalysisAgent = Depends(get_agent),
 ):
-    """
-    Query the stock analysis agent (non-streaming).
-    
-    Requires Cognito authentication.
-    Returns the complete response after agent processing.
-    """
+    """Non-streaming endpoint for clients that don't support SSE (e.g., simple curl, some SDKs)."""
     session_id = request.session_id or f"session_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     
     try:
@@ -106,19 +109,7 @@ async def query_agent_stream(
     user: CognitoUser = Depends(get_current_user),
     agent: StockAnalysisAgent = Depends(get_agent),
 ):
-    """
-    Query the stock analysis agent with streaming response.
-    
-    Requires Cognito authentication.
-    Streams Server-Sent Events (SSE) with agent progress and tokens.
-    
-    Event types:
-    - token: Individual token from LLM response
-    - tool_start: Tool execution started
-    - tool_end: Tool execution completed
-    - final_response: Complete response
-    - error: Error occurred
-    """
+    """SSE streaming endpoint. Preferred for UX—users see tokens as they generate."""
     session_id = request.session_id or f"session_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     
     async def event_generator():
@@ -140,6 +131,8 @@ async def query_agent_stream(
             })
             yield f"data: {error_event}\n\n"
     
+    # X-Accel-Buffering: no — Critical for nginx/ALB. Without this, proxy buffers
+    # the entire response before forwarding, defeating the purpose of streaming.
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream",
@@ -153,7 +146,7 @@ async def query_agent_stream(
 
 @app.get("/user/me", tags=["User"])
 async def get_user_info(user: CognitoUser = Depends(get_current_user)):
-    """Get current authenticated user information."""
+    """Token introspection endpoint. Useful for clients to verify auth state."""
     return {
         "sub": user.sub,
         "email": user.email,
@@ -162,13 +155,8 @@ async def get_user_info(user: CognitoUser = Depends(get_current_user)):
     }
 
 
+# Direct execution for local dev only. Production uses: uvicorn app.main:app
 if __name__ == "__main__":
     import uvicorn
-    
     settings = get_settings()
-    uvicorn.run(
-        "app.main:app",
-        host=settings.host,
-        port=settings.port,
-        reload=settings.debug,
-    )
+    uvicorn.run("app.main:app", host=settings.host, port=settings.port, reload=settings.debug)

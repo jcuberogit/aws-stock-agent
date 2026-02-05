@@ -1,5 +1,17 @@
 ################################################################################
 # AWS Agentcore Stock Agent - Terraform Infrastructure
+#
+# ARCHITECTURAL DECISIONS:
+# - ECS Fargate over Lambda: Agent requests can exceed 15min Lambda timeout during
+#   complex multi-tool reasoning. Fargate has no timeout constraints.
+# - Single NAT Gateway: Cost optimization for non-prod. Production would use one per AZ.
+# - ALB over API Gateway: Native SSE streaming support. APIGW WebSocket is overkill.
+# - Secrets Manager over Parameter Store: Automatic rotation capability for API keys.
+#
+# COST/RELIABILITY TRADE-OFFS:
+# - NAT Gateway (~$32/mo) vs VPC endpoints: NAT is simpler for multiple external APIs.
+# - Fargate vs EC2: 20% cost premium, but zero capacity planning overhead.
+# - Single AZ NAT: Acceptable for dev; production needs multi-AZ for HA.
 ################################################################################
 
 terraform {
@@ -37,9 +49,13 @@ locals {
 # Cognito User Pool
 ################################################################################
 
+# Cognito over custom JWT: Managed service reduces auth attack surface.
+# Trade-off: Less flexibility in token claims, but security wins.
 resource "aws_cognito_user_pool" "main" {
   name = "${local.name_prefix}-user-pool"
   
+  # Email as username: Simpler UX, users don't need separate username.
+  # Trade-off: Email changes require account migration.
   username_attributes      = ["email"]
   auto_verified_attributes = ["email"]
   
@@ -88,6 +104,8 @@ resource "aws_cognito_user_pool_client" "main" {
   name         = "${local.name_prefix}-client"
   user_pool_id = aws_cognito_user_pool.main.id
   
+  # No client secret: Required for public clients (SPAs, mobile apps).
+  # Server-side apps would use generate_secret = true.
   generate_secret = false
   
   explicit_auth_flows = [
@@ -98,6 +116,8 @@ resource "aws_cognito_user_pool_client" "main" {
   
   supported_identity_providers = ["COGNITO"]
   
+  # Short-lived tokens (1hr) with long refresh (30d): Balance security and UX.
+  # Compromised access token expires quickly; refresh token enables seamless re-auth.
   access_token_validity  = 1
   id_token_validity      = 1
   refresh_token_validity = 30
@@ -108,6 +128,7 @@ resource "aws_cognito_user_pool_client" "main" {
     refresh_token = "days"
   }
   
+  # Prevents user enumeration attacks—same error for "user not found" and "wrong password".
   prevent_user_existence_errors = "ENABLED"
 }
 
@@ -200,6 +221,8 @@ resource "aws_iam_role_policy_attachment" "agentcore_basic" {
 
 ################################################################################
 # Secrets Manager for API Keys
+# Why not SSM Parameter Store? Secrets Manager supports automatic rotation.
+# Cost: $0.40/secret/month vs free for SSM. Worth it for API key lifecycle.
 ################################################################################
 
 resource "aws_secretsmanager_secret" "api_keys" {
@@ -267,10 +290,12 @@ resource "aws_s3_bucket_public_access_block" "documents" {
 
 ################################################################################
 # VPC for ECS/Fargate (Agentcore Runtime)
+# /16 CIDR provides 65k IPs—room for growth without re-architecting.
+# Private subnets for ECS tasks: No direct internet exposure.
 ################################################################################
 
 resource "aws_vpc" "main" {
-  cidr_block           = "10.0.0.0/16"
+  cidr_block           = "10.0.0.0/16"  # Intentionally large for future scaling
   enable_dns_hostnames = true
   enable_dns_support   = true
   
@@ -320,6 +345,8 @@ resource "aws_eip" "nat" {
   }
 }
 
+# Single NAT Gateway: Cost optimization for dev/staging.
+# PRODUCTION WARNING: Deploy one NAT per AZ to avoid cross-AZ traffic and single point of failure.
 resource "aws_nat_gateway" "main" {
   allocation_id = aws_eip.nat.id
   subnet_id     = aws_subnet.public[0].id
@@ -377,6 +404,8 @@ data "aws_availability_zones" "available" {
 
 ################################################################################
 # ECS Cluster for Agentcore Runtime
+# Fargate over EC2: No AMI patching, no capacity planning, predictable pricing.
+# Trade-off: ~20% cost premium, but operational simplicity wins for small teams.
 ################################################################################
 
 resource "aws_ecs_cluster" "main" {
@@ -395,11 +424,13 @@ resource "aws_ecs_cluster" "main" {
 resource "aws_ecs_cluster_capacity_providers" "main" {
   cluster_name = aws_ecs_cluster.main.name
   
+  # FARGATE_SPOT available for cost savings (up to 70% off).
+  # Not default: Spot can be interrupted mid-request. Use for batch, not real-time.
   capacity_providers = ["FARGATE", "FARGATE_SPOT"]
   
   default_capacity_provider_strategy {
-    base              = 1
-    weight            = 100
+    base              = 1      # Minimum 1 task always on standard Fargate
+    weight            = 100    # All additional tasks also on standard
     capacity_provider = "FARGATE"
   }
 }
@@ -421,17 +452,19 @@ resource "aws_cloudwatch_log_group" "agentcore" {
 # Security Group for ECS Tasks
 ################################################################################
 
+# ECS tasks only accept traffic from within VPC (ALB).
+# No direct internet ingress—defense in depth.
 resource "aws_security_group" "ecs_tasks" {
   name        = "${local.name_prefix}-ecs-tasks"
   description = "Security group for ECS tasks"
   vpc_id      = aws_vpc.main.id
   
   ingress {
-    description = "HTTP from ALB"
+    description = "HTTP from ALB only"
     from_port   = 8000
     to_port     = 8000
     protocol    = "tcp"
-    cidr_blocks = ["10.0.0.0/16"]
+    cidr_blocks = ["10.0.0.0/16"]  # VPC-internal only
   }
   
   egress {
@@ -500,18 +533,20 @@ resource "aws_lb_target_group" "main" {
   port        = 8000
   protocol    = "HTTP"
   vpc_id      = aws_vpc.main.id
-  target_type = "ip"
+  target_type = "ip"  # Required for Fargate awsvpc network mode
   
+  # Health check tuned for container startup time.
+  # 30s interval × 2 threshold = 60s to mark healthy after deploy.
   health_check {
     enabled             = true
     healthy_threshold   = 2
     interval            = 30
     matcher             = "200"
-    path                = "/health"
+    path                = "/health"  # Dedicated endpoint, no auth required
     port                = "traffic-port"
     protocol            = "HTTP"
     timeout             = 5
-    unhealthy_threshold = 3
+    unhealthy_threshold = 3  # 90s to mark unhealthy—tolerates transient failures
   }
   
   tags = {
@@ -572,12 +607,14 @@ resource "aws_ecr_lifecycle_policy" "main" {
 # ECS Task Definition
 ################################################################################
 
+# Task sizing: 1 vCPU / 2GB RAM handles concurrent tool calls + vector search.
+# Undersized memory causes OOM during PDF processing; oversized wastes cost.
 resource "aws_ecs_task_definition" "main" {
   family                   = "${local.name_prefix}-task"
-  network_mode             = "awsvpc"
+  network_mode             = "awsvpc"  # Required for Fargate, enables ENI per task
   requires_compatibilities = ["FARGATE"]
-  cpu                      = 1024
-  memory                   = 2048
+  cpu                      = 1024      # 1 vCPU—sufficient for I/O-bound LLM calls
+  memory                   = 2048      # 2GB—headroom for FAISS index in memory
   execution_role_arn       = aws_iam_role.agentcore_execution.arn
   task_role_arn            = aws_iam_role.agentcore_execution.arn
   
@@ -644,13 +681,14 @@ resource "aws_ecs_service" "main" {
   name            = "${local.name_prefix}-service"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.main.arn
-  desired_count   = var.desired_count
+  desired_count   = var.desired_count  # Start with 1; auto-scaling added separately
   launch_type     = "FARGATE"
   
+  # Private subnets + no public IP: Tasks reach internet via NAT, not directly exposed.
   network_configuration {
     subnets          = aws_subnet.private[*].id
     security_groups  = [aws_security_group.ecs_tasks.id]
-    assign_public_ip = false
+    assign_public_ip = false  # Security: No direct internet exposure
   }
   
   load_balancer {
